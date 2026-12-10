@@ -6,10 +6,7 @@ on:
   issues:
     types: [opened]
 
-permissions:
-  contents: write
-  issues: write
-  pull-requests: write
+permissions: {}
 
 concurrency:
   group: process-submission
@@ -19,19 +16,28 @@ jobs:
   process:
     if: contains(github.event.issue.labels.*.name, 'bot-submission')
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: true
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
 
       - name: Create submission branch
+        env:
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
         run: |
           git config user.name "grokbot-hub-bot"
           git config user.email "bot@users.noreply.github.com"
-          git checkout -b submission/issue-${{ github.event.issue.number }}
-          git push origin submission/issue-${{ github.event.issue.number }}
+          git checkout -b "submission/issue-${ISSUE_NUMBER}"
+          git push origin "submission/issue-${ISSUE_NUMBER}"
 
       - name: Validate & append submission
         id: parse
@@ -53,10 +59,10 @@ jobs:
           git config user.email "bot@users.noreply.github.com"
           git add content/bots.json
           git commit -m "bot: add ${BOT_NAME} (from #${ISSUE_NUMBER})"
-          git push origin submission/issue-${ISSUE_NUMBER}
+          git push origin "submission/issue-${ISSUE_NUMBER}"
           gh pr create \
             --base main \
-            --head submission/issue-${ISSUE_NUMBER} \
+            --head "submission/issue-${ISSUE_NUMBER}" \
             --title "Bot submission: ${BOT_NAME} (#${ISSUE_NUMBER})" \
             --body "Automated listing from issue #${ISSUE_NUMBER}. Slug: \`${BOT_SLUG}\`.
 
@@ -72,7 +78,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
-        run: gh pr merge submission/issue-${ISSUE_NUMBER} --squash --delete-branch
+        run: gh pr merge "submission/issue-${ISSUE_NUMBER}" --squash --delete-branch
 
       - name: Close issue — approved
         if: steps.parse.outputs.valid == 'true'
@@ -82,7 +88,7 @@ jobs:
           BOT_NAME: ${{ steps.parse.outputs.name }}
           BOT_SLUG: ${{ steps.parse.outputs.slug }}
         run: |
-          gh issue close ${ISSUE_NUMBER} --comment "✅ **${BOT_NAME}** passed validation and is queued for review (\`${BOT_SLUG}\`).
+          gh issue close "${ISSUE_NUMBER}" --comment "✅ **${BOT_NAME}** passed validation and is queued for review (\`${BOT_SLUG}\`).
           When its pull request merges, it goes live on the directory automatically."
 
       - name: Close issue — rejected
@@ -90,8 +96,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
+          REASON: ${{ steps.parse.outputs.reason }}
         run: |
-          REASON="${{ steps.parse.outputs.reason }}"
-          gh issue close ${ISSUE_NUMBER} --comment "❌ Not accepted: ${REASON:-the submission could not be processed (unexpected error)}
+          gh issue close "${ISSUE_NUMBER}" --comment "❌ Not accepted: ${REASON:-the submission could not be processed (unexpected error)}
 
           Fix the issue above and submit again — resubmissions are welcome."
